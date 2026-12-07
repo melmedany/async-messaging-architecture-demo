@@ -1,0 +1,338 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Async messaging: RabbitMQ vs Kafka</title>
+<style>
+  :root { --rabbit: #ff6600; --kafka: #1d4ed8; --ok: #15803d; --bad: #b91c1c; --warn: #b45309; --replay: #7e22ce; --muted: #6b7280; }
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; margin: 0; background: #f3f4f6; color: #111827; }
+  header { background: #111827; color: #fff; padding: 12px 24px; display: flex; gap: 16px; align-items: baseline; flex-wrap: wrap; }
+  header h1 { font-size: 20px; margin: 0; }
+  header span { color: #9ca3af; font-size: 13px; }
+  main { padding: 16px 24px 40px; max-width: 1500px; margin: 0 auto; }
+  h2 { font-size: 16px; margin: 24px 0 8px; }
+  .card { background: #fff; border-radius: 8px; padding: 12px 16px; box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+  .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+  .grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+  @media (max-width: 1000px) { .grid2, .grid3 { grid-template-columns: 1fr; } }
+  .badge { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 11px; font-weight: 600; color: #fff; background: var(--muted); white-space: nowrap; }
+  .badge.PASSED { background: var(--ok); }
+  .badge.FAILED { background: var(--bad); }
+  .badge.RUNNING { background: var(--kafka); }
+  .badge.IDLE { background: var(--muted); }
+  .badge.amber { background: var(--warn); }
+  .badge.red { background: var(--bad); }
+  .badge.purple { background: var(--replay); }
+  .badge.grey { background: #9ca3af; }
+  .badge.recorded { background: #fff; color: var(--muted); border: 1px dashed var(--muted); }
+  .live-row { display: flex; gap: 20px; flex-wrap: wrap; margin-top: 8px; }
+  .counter { min-width: 90px; }
+  .counter b { display: block; font-size: 22px; }
+  .counter small { color: var(--muted); }
+  pre#log { margin: 8px 0 0; font-size: 12px; color: #374151; max-height: 110px; overflow: auto; background: #f9fafb; padding: 6px 8px; border-radius: 4px; }
+  .cell h3 { margin: 0 0 4px; font-size: 15px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .cell .impl { color: var(--muted); font-size: 12px; margin-bottom: 8px; }
+  .cell.rabbit { border-top: 4px solid var(--rabbit); }
+  .cell.kafka { border-top: 4px solid var(--kafka); }
+  .cell.missing { opacity: .85; }
+  table { border-collapse: collapse; width: 100%; font-size: 12px; }
+  th, td { text-align: left; padding: 4px 6px; border-bottom: 1px solid #e5e7eb; vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; }
+  td.num, th.num { text-align: right; }
+  .chart-card h3 { margin: 0 0 6px; font-size: 14px; }
+  .chart-card canvas { max-height: 280px; }
+  .empty { color: var(--muted); font-size: 12px; padding: 4px 0; }
+  .note { color: var(--muted); font-size: 12px; margin-top: 6px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>RabbitMQ vs Kafka</h1>
+  <span>Hotel Booking (task distribution) and Ride Sharing (event streaming)</span>
+  <span id="branchInfo"></span>
+</header>
+<main>
+  <h2>Live run</h2>
+  <div class="card" id="live">
+    <div><span class="badge IDLE" id="liveState">IDLE</span> <span id="liveMessage">No scenario running</span></div>
+    <div class="live-row" id="liveCounters"></div>
+    <pre id="log"></pre>
+  </div>
+
+  <h2>Comparison matrix</h2>
+  <div class="grid2" id="matrix"></div>
+
+  <h2>Charts</h2>
+  <div class="grid2">
+    <div class="card chart-card"><h3>1. Throughput (unique tasks or events processed per second)</h3><canvas id="cThroughput"></canvas></div>
+    <div class="card chart-card"><h3>2. Average and p95 latency (ms, backlog dominated)</h3><canvas id="cLatency"></canvas></div>
+    <div class="card chart-card"><h3>3. Processed, failed and dead-lettered counts (log scale)</h3><canvas id="cCounts"></canvas></div>
+    <div class="card chart-card"><h3>4. Recovery duration (ms)</h3><canvas id="cRecovery"></canvas></div>
+    <div class="card chart-card">
+      <h3>5. Worker scaling: throughput by worker or instance count (H4 and R4)</h3>
+      <div class="grid2"><canvas id="cScaleHotel"></canvas><canvas id="cScaleRide"></canvas></div>
+      <div class="note">Kafka is capped by its 4 partitions.</div>
+    </div>
+    <div class="card chart-card"><h3 id="depthTitle">6. Queue depth or consumer lag over time</h3><canvas id="cDepth"></canvas></div>
+    <div class="card chart-card">
+      <h3>7. Replay results (R3)</h3><canvas id="cReplay"></canvas>
+      <table id="replayTable"></table>
+    </div>
+    <div class="card chart-card"><h3>Medians of repeated runs</h3><div id="medians"></div></div>
+  </div>
+  <p class="note">Interruptions are consumer stops, not process crashes. Dashed "recorded" tags mark results read from the committed
+    <code>recorded.jsonl</code>; everything else comes from this machine's <code>results.jsonl</code>. Compare brokers on throughput first;
+    absolute numbers depend on the stored configuration and this single machine.</p>
+</main>
+
+<script src="/webjars/chart.js/4.5.1/dist/chart.umd.js"></script>
+<script>
+const BROKERS = [
+  { id: 'rabbit', label: 'RabbitMQ', color: '#ff6600', light: '#ffb380' },
+  { id: 'kafka', label: 'Kafka', color: '#1d4ed8', light: '#93b4f5' }
+];
+const USE_CASES = [
+  { id: 'hotel', label: 'Hotel Booking', scenarios: ['H1', 'H2', 'H3', 'H4'] },
+  { id: 'ride', label: 'Ride Sharing', scenarios: ['R1', 'R2', 'R3', 'R4'] }
+];
+const TITLES = {
+  H1: 'Normal processing', H2: 'Worker interruption', H3: 'Failed task and retry', H4: 'Scaling',
+  R1: 'Normal distribution', R2: 'Consumer interruption', R3: 'Historical replay', R4: 'Scaling'
+};
+const IMPLEMENTATION = {
+  'hotel/rabbit': 'Topic exchange, 4 quorum queues, competing consumers',
+  'hotel/kafka': 'Topic, 4 partitions, consumer group',
+  'ride/rabbit': 'Fan-out exchange, one queue per service',
+  'ride/kafka': 'Event stream, one consumer group per service'
+};
+const MARKERS = {
+  H2: ['INTERRUPTION', 'amber'], H3: ['RETRY / DEAD LETTER', 'red'],
+  R2: ['INTERRUPTION', 'amber'], R3: ['REPLAY', 'purple']
+};
+
+let results = { branchScenarios: [], useCases: {}, runs: [], medians: [] };
+let live = { state: 'IDLE', message: '', metrics: {}, timeline: [], log: [] };
+const charts = {};
+
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const fmt = (n, d = 0) => n === undefined || n === null ? '-' : Number(n).toLocaleString('en-US', { maximumFractionDigits: d });
+const brokerLabel = id => (BROKERS.find(b => b.id === id) || { label: id }).label;
+
+function runsFor(scenario, broker) {
+  return results.runs.filter(r => r.run.scenario === scenario && r.run.broker === broker);
+}
+function latestRun(scenario, broker) {
+  const runs = runsFor(scenario, broker);
+  if (!runs.length) return null;
+  const maxWorkers = Math.max(...runs.map(r => r.run.config.workers || 0));
+  return runs.filter(r => (r.run.config.workers || 0) === maxWorkers)
+    .reduce((a, b) => (a.run.timestamp >= b.run.timestamp ? a : b));
+}
+function medianFor(scenario, broker, workers) {
+  const found = results.medians.filter(m => m.scenario === scenario && m.broker === broker);
+  if (!found.length) return null;
+  if (workers !== undefined) return found.find(m => m.workers === workers) || null;
+  return found.reduce((a, b) => (a.workers >= b.workers ? a : b));
+}
+
+function renderBranch() {
+  const present = results.branchScenarios.join(', ');
+  document.getElementById('branchInfo').textContent = present ? 'Scenarios on this branch: ' + present : 'No use case on this branch';
+}
+
+function renderLive() {
+  const state = live.state || 'IDLE';
+  const badge = document.getElementById('liveState');
+  badge.className = 'badge ' + (state === 'PASSED' || state === 'FAILED' || state === 'RUNNING' ? state : 'IDLE');
+  badge.textContent = state;
+  document.getElementById('liveMessage').textContent = live.message || '';
+  const m = live.metrics || {};
+  const items = [['published', m.published], ['processed', m.processed], ['failed attempts', m.failed],
+    ['dead-lettered', m.deadLettered], ['duplicates', m.duplicates], ['replays', m.replays], ['depth / lag', m.depth]];
+  document.getElementById('liveCounters').innerHTML = items.map(([k, v]) =>
+    `<div class="counter"><b>${fmt(v)}</b><small>${k}</small></div>`).join('');
+  document.getElementById('log').textContent = (live.log || []).slice(-12).join('\n');
+}
+
+function statusBadge(status) {
+  return `<span class="badge ${esc(status)}">${esc(status)}</span>`;
+}
+
+function renderMatrix() {
+  const html = [];
+  for (const uc of USE_CASES) {
+    for (const broker of BROKERS) {
+      const missing = results.useCases[uc.id] === false;
+      const rows = uc.scenarios.map(id => {
+        const latest = latestRun(id, broker.id);
+        const marker = MARKERS[id] ? `<span class="badge ${MARKERS[id][1]}">${MARKERS[id][0]}</span> ` : '';
+        if (!latest) {
+          return `<tr><td><b>${id}</b> ${TITLES[id]}</td><td colspan="4" class="empty">no result yet</td></tr>`;
+        }
+        const r = latest.run;
+        const workers = r.config.workers;
+        const consumers = uc.id === 'ride' ? workers + ' per service x 3' : workers;
+        const source = latest.source === 'recorded' ? ' <span class="badge recorded">recorded</span>' : '';
+        return `<tr>
+          <td><b>${id}</b> ${TITLES[id]}<br>${marker}</td>
+          <td>${statusBadge(r.status)}${source}</td>
+          <td>${esc(new Date(r.timestamp).toLocaleString())}</td>
+          <td class="num">${fmt(r.config.messages)}</td>
+          <td class="num">${esc(consumers)}</td></tr>`;
+      }).join('');
+      html.push(`<div class="card cell ${broker.id}${missing ? ' missing' : ''}">
+        <h3>${uc.label} on ${broker.label}${missing ? ' <span class="badge grey">not on this branch</span>' : ''}</h3>
+        <div class="impl">${IMPLEMENTATION[uc.id + '/' + broker.id]}</div>
+        <table><tr><th>Scenario</th><th>Status</th><th>Timestamp</th><th class="num">Messages</th><th class="num">Consumers</th></tr>${rows}</table>
+      </div>`);
+    }
+  }
+  document.getElementById('matrix').innerHTML = html.join('');
+}
+
+function ensureChart(id, config) {
+  if (!charts[id]) {
+    charts[id] = new Chart(document.getElementById(id), config);
+  }
+  return charts[id];
+}
+function setData(id, config, labels, datasets) {
+  const chart = ensureChart(id, config);
+  chart.data.labels = labels;
+  chart.data.datasets = datasets;
+  chart.update('none');
+}
+const barOptions = (extra = {}) => ({
+  responsive: true, animation: false, plugins: { legend: { position: 'bottom' } },
+  scales: { y: { beginAtZero: true } }, ...extra
+});
+
+function scenarioIds() {
+  return USE_CASES.flatMap(u => u.scenarios).filter(id => results.medians.some(m => m.scenario === id));
+}
+
+function renderCharts() {
+  const ids = scenarioIds();
+  const labelOf = id => {
+    const any = results.medians.filter(m => m.scenario === id);
+    return any.length && (id === 'H4' || id === 'R4') ? id + ' (max workers)' : id;
+  };
+
+  setData('cThroughput', { type: 'bar', data: { labels: [], datasets: [] }, options: barOptions() },
+    ids.map(labelOf),
+    BROKERS.map(b => ({ label: b.label, backgroundColor: b.color,
+      data: ids.map(id => { const m = medianFor(id, b.id); return m ? m.throughput : null; }) })));
+
+  setData('cLatency', { type: 'bar', data: { labels: [], datasets: [] }, options: barOptions() },
+    ids.map(labelOf),
+    BROKERS.flatMap(b => [
+      { label: b.label + ' avg', backgroundColor: b.color, data: ids.map(id => { const m = medianFor(id, b.id); return m ? m.avgLatencyMs : null; }) },
+      { label: b.label + ' p95', backgroundColor: b.light, data: ids.map(id => { const m = medianFor(id, b.id); return m ? m.p95LatencyMs : null; }) }
+    ]));
+
+  const countKeys = [];
+  for (const id of ids) {
+    for (const b of BROKERS) { if (latestRun(id, b.id)) countKeys.push([id, b.id]); }
+  }
+  const metricOf = (name) => countKeys.map(([id, b]) => { const v = latestRun(id, b).run.metrics[name]; return v > 0 ? v : null; });
+  setData('cCounts', { type: 'bar', data: { labels: [], datasets: [] },
+      options: barOptions({ scales: { y: { type: 'logarithmic', min: 1 } } }) },
+    countKeys.map(([id, b]) => id + ' ' + brokerLabel(b)),
+    [{ label: 'processed', backgroundColor: '#15803d', data: metricOf('processed') },
+     { label: 'failed attempts', backgroundColor: '#b45309', data: metricOf('failed') },
+     { label: 'dead-lettered', backgroundColor: '#b91c1c', data: metricOf('deadLettered') }]);
+
+  const recoveryIds = ['H2', 'R2'].filter(id => results.medians.some(m => m.scenario === id));
+  setData('cRecovery', { type: 'bar', data: { labels: [], datasets: [] }, options: barOptions() },
+    recoveryIds,
+    BROKERS.map(b => ({ label: b.label, backgroundColor: b.color,
+      data: recoveryIds.map(id => { const m = medianFor(id, b.id); return m && m.recoveryMs !== undefined ? m.recoveryMs : null; }) })));
+
+  for (const [canvas, scenario] of [['cScaleHotel', 'H4'], ['cScaleRide', 'R4']]) {
+    setData(canvas, { type: 'line', data: { labels: [], datasets: [] },
+        options: { responsive: true, animation: false, plugins: { legend: { position: 'bottom' }, title: { display: true, text: scenario } },
+          scales: { y: { beginAtZero: true, title: { display: true, text: 'processed per second' } },
+                    x: { title: { display: true, text: scenario === 'H4' ? 'workers' : 'instances per service' } } } } },
+      ['1', '2', '4'],
+      BROKERS.map(b => ({ label: b.label, borderColor: b.color, backgroundColor: b.color, tension: 0.2,
+        data: [1, 2, 4].map(w => { const m = medianFor(scenario, b.id, w); return m ? m.throughput : null; }) })));
+  }
+
+  renderReplay();
+}
+
+function renderReplay() {
+  const withReplay = BROKERS.filter(b => latestRun('R3', b.id));
+  setData('cReplay', { type: 'bar', data: { labels: [], datasets: [] }, options: barOptions() },
+    withReplay.map(b => b.label),
+    [{ label: 'replayed events', backgroundColor: '#7e22ce', data: withReplay.map(b => latestRun('R3', b.id).run.metrics.replays || 0) },
+     { label: 'duplicates', backgroundColor: '#b91c1c', data: withReplay.map(b => latestRun('R3', b.id).run.metrics.duplicates || 0) }]);
+  const rows = withReplay.map(b => {
+    const r = latestRun('R3', b.id).run;
+    const mechanism = (r.checks.find(c => c.name === 'replay mechanism') || {}).detail || '';
+    return `<tr><td>${b.label}</td><td>${statusBadge(r.status)}</td><td class="num">${fmt(r.metrics.replayDurationMs)} ms</td><td>${esc(mechanism)}</td></tr>`;
+  }).join('');
+  document.getElementById('replayTable').innerHTML = withReplay.length
+    ? '<tr><th>Broker</th><th>Status</th><th class="num">Replay time</th><th>How</th></tr>' + rows
+    : '<tr><td class="empty">no R3 result yet</td></tr>';
+}
+
+function renderMedians() {
+  if (!results.medians.length) {
+    document.getElementById('medians').innerHTML = '<div class="empty">no results yet</div>';
+    return;
+  }
+  const rows = results.medians.map(m => `<tr><td>${m.scenario}</td><td>${brokerLabel(m.broker)}</td>
+    <td class="num">${m.workers}</td><td class="num">${m.runs}</td><td class="num">${fmt(m.throughput, 1)}</td>
+    <td class="num">${fmt(m.avgLatencyMs, 1)}</td><td class="num">${fmt(m.p95LatencyMs, 1)}</td>
+    <td class="num">${m.recoveryMs !== undefined ? fmt(m.recoveryMs, 0) : '-'}</td>
+    <td>${m.source === 'recorded' ? '<span class="badge recorded">recorded</span>' : 'local'}</td></tr>`).join('');
+  document.getElementById('medians').innerHTML = `<table><tr><th>Scenario</th><th>Broker</th><th class="num">Workers</th>
+    <th class="num">Runs</th><th class="num">msg/s</th><th class="num">Avg ms</th><th class="num">p95 ms</th>
+    <th class="num">Recovery ms</th><th>Source</th></tr>${rows}</table>`;
+}
+
+function renderDepth() {
+  let timeline = live.timeline || [];
+  let title = '6. Queue depth or consumer lag over time (live: ' + (live.scenario || '-') + ' on ' + brokerLabel(live.broker) + ')';
+  if (live.state !== 'RUNNING' || !timeline.length) {
+    const last = results.runs.length ? results.runs.reduce((a, b) => (a.run.timestamp >= b.run.timestamp ? a : b)) : null;
+    if (last && (live.state !== 'RUNNING')) {
+      timeline = last.run.timeline || [];
+      title = '6. Queue depth or consumer lag of the last run (' + last.run.scenario + ' on ' + brokerLabel(last.run.broker) + ')';
+    }
+  }
+  document.getElementById('depthTitle').textContent = title;
+  setData('cDepth', { type: 'line', data: { labels: [], datasets: [] },
+      options: { responsive: true, animation: false, plugins: { legend: { display: false } },
+        scales: { y: { beginAtZero: true, title: { display: true, text: 'pending messages' } },
+                  x: { title: { display: true, text: 'seconds' } } } } },
+    timeline.map(p => (p.t / 1000).toFixed(1)),
+    [{ label: 'depth or lag', borderColor: '#1d4ed8', backgroundColor: '#1d4ed8', pointRadius: 0, tension: 0.2,
+       data: timeline.map(p => p.depth) }]);
+}
+
+async function pollResults() {
+  try {
+    results = await (await fetch('/api/results')).json();
+    renderBranch(); renderMatrix(); renderCharts(); renderMedians(); renderDepth();
+  } catch (e) { /* the app may be restarting; try again on the next tick */ }
+}
+async function pollLive() {
+  try {
+    const previous = live.state;
+    live = await (await fetch('/api/live')).json();
+    renderLive(); renderDepth();
+    if (previous === 'RUNNING' && live.state !== 'RUNNING') { pollResults(); }
+  } catch (e) { /* ignore */ }
+}
+
+pollResults();
+pollLive();
+setInterval(pollResults, 5000);
+setInterval(pollLive, 1000);
+</script>
+</body>
+</html>

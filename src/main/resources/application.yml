@@ -1,0 +1,23 @@
+spring:
+  application:
+    name: async-messaging-demo
+  main:
+    banner-mode: off
+  rabbitmq:
+    host: localhost
+    port: 5672
+    username: guest
+    password: guest
+  kafka:
+    bootstrap-servers: localhost:9092
+
+server:
+  port: 8080
+
+logging:
+  level:
+    root: WARN
+
+demo:
+  timeout: 60s
+  results-file: results/results.jsonl
