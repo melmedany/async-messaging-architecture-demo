@@ -17,7 +17,7 @@ public record HotelWorkload(int bookings, int workers, int delayMs, int payloadB
                             int interruptBooking) {
 
     public static HotelWorkload defaults() {
-        return new HotelWorkload(30, 3, 60, 256, 10, 7);
+        return new HotelWorkload(30, 3, 120, 256, 10, 7);
     }
 
     public HotelWorkload withBookings(int newBookings) {
