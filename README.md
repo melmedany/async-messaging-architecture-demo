@@ -7,6 +7,7 @@ Two use cases, each run on both brokers with the same sizes, delays and failure 
 
 Each scenario finishes in about 15 seconds, prints a few narrated lines and appends one JSON line to `results/results.jsonl`.
 A dashboard shows both use cases with RabbitMQ and Kafka side by side.
+New to the dashboard? See [comparison.md](comparison.md) for how to read it.
 
 ## Branches
 
