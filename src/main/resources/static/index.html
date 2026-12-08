@@ -109,8 +109,8 @@
       <p><b>Test scenario.</b> A burst of 1000 events is published at once to three services with no simulated work. Both charts show milliseconds: total duration, average latency and p95 latency.</p>
       <p><b>Results.</b> <span class="status">not run yet</span></p>
       <div class="charts"><figure><figcaption>RabbitMQ</figcaption><canvas data-broker="rabbitmq" height="180"></canvas><p class="values" data-broker="rabbitmq"></p></figure><figure><figcaption>Kafka</figcaption><canvas data-broker="kafka" height="180"></canvas><p class="values" data-broker="kafka"></p></figure></div>
-      <p><b>Conclusion.</b> Kafka is built for event streams of this kind and handles the burst through its log, while RabbitMQ pushes every event through a queue per service; read the measured durations to see how big the gap is.</p>
-      <p><b>Alternative.</b> RabbitMQ can narrow the gap with publisher batching and higher prefetch; Kafka can improve latency with smaller batch waits. Both cost tuning effort and measurement.</p>
+      <p><b>Conclusion.</b> Both brokers fit: each service gets the whole burst in a fraction of a second, so at this size neither has a clear advantage; read the measured values to compare.</p>
+      <p><b>Alternative.</b> Neither needs extra work at this size. At much higher volumes both need tuning, such as publisher batching and prefetch on RabbitMQ or batch size and partitions on Kafka.</p>
     </details>
     <details data-use="ride" data-criterion="scaling" data-unit="ms" data-labels="oneMs=1 instance;threeMs=3 instances">
       <summary>5. Scaling</summary>
