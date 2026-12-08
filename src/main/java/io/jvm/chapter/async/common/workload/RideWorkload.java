@@ -1,7 +1,7 @@
 package io.jvm.chapter.async.common.workload;
 
 /**
- * Ride sharing sizes shared by both brokers, one count per criterion.
+ * Ride-sharing sizes shared by both brokers, one count per criterion.
  *
  * @param routingEvents     events of three types; services subscribe to different subsets
  * @param retentionEvents   events handled before a late-joining service joins

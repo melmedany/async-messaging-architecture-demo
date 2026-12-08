@@ -6,7 +6,7 @@
     <parent>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-starter-parent</artifactId>
-        <version>4.0.10</version>
+        <version>4.2.0</version>
         <relativePath/>
     </parent>
 
@@ -14,7 +14,7 @@
     <artifactId>async-messaging-demo</artifactId>
     <version>1.0.0</version>
     <name>async-messaging-demo</name>
-    <description>RabbitMQ vs Kafka: hotel booking tasks and ride sharing events</description>
+    <description>RabbitMQ vs Kafka: hotel booking tasks and ride-sharing events</description>
 
     <properties>
         <java.version>25</java.version>
@@ -31,7 +31,7 @@
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-amqp</artifactId>
+            <artifactId>spring-boot-starter-amqp-rabbitmq</artifactId>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>

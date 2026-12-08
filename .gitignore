@@ -28,4 +28,4 @@ target/
 results/results.jsonl
 
 .idea
-.junie
+.junie.DS_Store

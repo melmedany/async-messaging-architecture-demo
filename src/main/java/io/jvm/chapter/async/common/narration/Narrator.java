@@ -19,6 +19,6 @@ public final class Narrator {
 
     public void say(String message) {
         double seconds = (System.nanoTime() - startNanos) / 1_000_000_000.0;
-        out.println(String.format(Locale.ROOT, "[%5.1fs] %s", seconds, message));
+        out.printf(Locale.ROOT, "[%5.1fs] %s%n", seconds, message);
     }
 }

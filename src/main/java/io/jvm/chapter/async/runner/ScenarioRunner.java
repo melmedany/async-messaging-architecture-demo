@@ -9,6 +9,7 @@ import io.jvm.chapter.async.common.model.Scenario;
 import io.jvm.chapter.async.common.narration.Narrator;
 import io.jvm.chapter.async.common.reporting.ResultRecord;
 import io.jvm.chapter.async.common.reporting.ResultStore;
+import org.jspecify.annotations.NonNull;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationArguments;
@@ -19,6 +20,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
@@ -50,7 +52,7 @@ public class ScenarioRunner implements ApplicationRunner {
     }
 
     @Override
-    public void run(ApplicationArguments args) {
+    public void run(@NonNull ApplicationArguments args) {
         if (scenarios.isEmpty()) {
             System.out.println("No scenarios on this branch. Switch to hotel-booking or ride-sharing.");
             return;
@@ -158,7 +160,7 @@ public class ScenarioRunner implements ApplicationRunner {
             return Check.of("known criterion", false, "'" + scenario.id() + "' is not one of " + Criteria.ids());
         }
         List<String> actual = new ArrayList<>(collector.measures().keySet());
-        boolean same = actual.size() == expected.size() && actual.containsAll(expected);
+        boolean same = actual.size() == expected.size() && new HashSet<>(actual).containsAll(expected);
         return Check.of("reports the criterion measures", same, "expected " + expected + ", actual " + actual);
     }
 

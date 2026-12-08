@@ -15,7 +15,7 @@ public final class Stats {
         }
         double[] sorted = values.stream().mapToDouble(Double::doubleValue).sorted().toArray();
         int rank = (int) Math.ceil(p / 100.0 * sorted.length);
-        return sorted[Math.min(sorted.length, Math.max(1, rank)) - 1];
+        return sorted[Math.clamp(rank, 1, sorted.length) - 1];
     }
 
     public static double average(Collection<Double> values) {
