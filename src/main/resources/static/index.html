@@ -59,7 +59,7 @@
       <p><b>Test scenario.</b> A burst of 600 tasks is published at once. Each task needs 10 ms of work and three workers share the load. Kafka uses three partitions with evenly spread keys so no worker is starved. Both charts show milliseconds: total duration, average latency and p95 latency.</p>
       <p><b>Results.</b> <span class="status">not run yet</span></p>
       <div class="charts"><figure><figcaption>RabbitMQ</figcaption><canvas data-broker="rabbitmq" height="180"></canvas><p class="values" data-broker="rabbitmq"></p></figure><figure><figcaption>Kafka</figcaption><canvas data-broker="kafka" height="180"></canvas><p class="values" data-broker="kafka"></p></figure></div>
-      <p><b>Conclusion.</b> With three workers and 10 ms of work per task, the work dominates and neither broker is the bottleneck, so both finish in about the same time.</p>
+      <p><b>Conclusion.</b> With three workers and 10 ms of work per task, the work dominates and both brokers finish within a few seconds; RabbitMQ is somewhat quicker here because the Kafka workers commit the offset of every task before taking the next.</p>
       <p><b>Alternative.</b> Neither broker needs more than the common settings used here: a prefetch limit on RabbitMQ and enough evenly keyed partitions on Kafka. Uneven keys on Kafka would pile the work onto one worker.</p>
     </details>
     <details data-use="hotel" data-criterion="scaling" data-unit="ms" data-labels="oneMs=1 worker;threeMs=3 workers">
