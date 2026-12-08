@@ -5,174 +5,200 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>RabbitMQ vs Kafka</title>
 <style>
-  :root { --bg:#0f172a; --panel:#1e293b; --text:#f8fafc; --muted:#cbd5e1; --rabbit:#ff7a1a; --kafka:#38bdf8; --ok:#22c55e; --bad:#ef4444; }
-  * { box-sizing: border-box; }
-  body { margin:0; background:var(--bg); color:var(--text); font:22px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
-  header { padding:20px 40px; display:flex; justify-content:space-between; align-items:baseline; border-bottom:2px solid #334155; }
-  h1 { margin:0; font-size:40px; }
-  #updated { color:var(--muted); font-size:20px; }
-  main { padding:24px 40px 60px; }
-  section { margin-bottom:56px; }
-  h2 { margin:0 0 6px; font-size:34px; }
-  .key { font-size:26px; font-weight:600; margin:0 0 4px; }
-  .notice { color:var(--muted); margin:0 0 18px; }
-  .notice::before { content:"What to notice: "; font-weight:700; color:var(--text); }
-  .cards, .charts { display:grid; grid-template-columns:1fr 1fr; gap:20px; }
-  .charts { margin-top:20px; }
-  .card, .chart { background:var(--panel); border-radius:14px; padding:18px 22px; }
-  .card h3 { margin:0 0 10px; font-size:30px; display:flex; justify-content:space-between; align-items:center; }
-  .card.rabbitmq { border-top:8px solid var(--rabbit); }
-  .card.kafka { border-top:8px solid var(--kafka); }
-  .badge { font-size:20px; padding:2px 14px; border-radius:999px; color:#0f172a; background:#94a3b8; }
-  .badge.PASSED { background:var(--ok); }
-  .badge.FAILED { background:var(--bad); color:#fff; }
-  .values { display:grid; grid-template-columns:1fr 1fr; gap:4px 20px; }
-  .values div { display:flex; justify-content:space-between; }
-  .values span:first-child { color:var(--muted); }
-  .values span:last-child { font-weight:700; }
-  .empty { color:var(--muted); font-style:italic; }
-  .chart h4 { margin:0 0 8px; font-size:22px; }
-  canvas { max-height:300px; }
+  body { font: 16px/1.5 system-ui, sans-serif; color: #1f2933; background: #fff; max-width: 960px; margin: 0 auto; padding: 16px 20px 48px; }
+  h1 { font-size: 24px; margin: 8px 0 0; }
+  h2 { font-size: 20px; border-bottom: 1px solid #c4c9cf; padding-bottom: 4px; margin-top: 32px; }
+  .intro, #updated { color: #52606d; margin: 4px 0 12px; }
+  details { border: 1px solid #c4c9cf; margin: 8px 0; padding: 0 12px; }
+  summary { cursor: pointer; font-weight: 600; padding: 8px 0; }
+  details[open] summary { border-bottom: 1px solid #e4e7eb; margin-bottom: 8px; }
+  p { margin: 6px 0; }
+  .charts { display: flex; gap: 16px; flex-wrap: wrap; }
+  figure { flex: 1 1 300px; margin: 8px 0; min-width: 0; }
+  figcaption { font-weight: 600; }
+  .values { color: #52606d; font-size: 14px; margin: 2px 0; }
 </style>
 </head>
 <body>
-<header>
   <h1>RabbitMQ vs Kafka</h1>
-  <div id="updated">waiting for results&hellip;</div>
-</header>
-<main id="root"></main>
+  <p id="updated">waiting for results</p>
 
+  <section>
+    <h2>Hotel Booking</h2>
+    <p class="intro">Tasks: three competing workers; each task must be done once.</p>
+    <details data-use="hotel" data-criterion="routing" data-unit="messages" data-labels="needed=Needed;received=Received;discarded=Discarded">
+      <summary>1. Routing flexibility</summary>
+      <p><b>Criterion.</b> How precisely can the broker steer each message to only the handlers that need it?</p>
+      <p><b>Test scenario.</b> 90 tasks of three types (reserve room, process payment, send confirmation) are published once. Three handlers each need only their own type. RabbitMQ uses a topic exchange with one queue per type; Kafka uses one topic and every handler reads it and discards the types it does not need. Both charts count messages.</p>
+      <p><b>Results.</b> <span class="status">not run yet</span></p>
+      <div class="charts"><figure><figcaption>RabbitMQ</figcaption><canvas data-broker="rabbitmq" height="180"></canvas><p class="values" data-broker="rabbitmq"></p></figure><figure><figcaption>Kafka</figcaption><canvas data-broker="kafka" height="180"></canvas><p class="values" data-broker="kafka"></p></figure></div>
+      <p><b>Conclusion.</b> RabbitMQ is the better fit: its exchange delivers each handler only its own task type, while Kafka delivers every task to every handler and two thirds of what they receive is discarded.</p>
+      <p><b>Alternative.</b> Kafka needs one topic per task type (more topics to create, configure and monitor, plus producer code that picks the topic) or consumer-side filtering as tested here, which costs extra network and CPU for every discarded message.</p>
+    </details>
+    <details data-use="hotel" data-criterion="retention" data-unit="messages" data-labels="processed=Processed;readableByLateJoiner=Readable by late joiner">
+      <summary>2. Message retention</summary>
+      <p><b>Criterion.</b> Can a consumer that joins later still read messages that were already handled?</p>
+      <p><b>Test scenario.</b> 90 tasks are processed and acknowledged by the workers. Then a late consumer joins and tries to read the same tasks. Both charts count messages: how many were processed and how many the late joiner can still read.</p>
+      <p><b>Results.</b> <span class="status">not run yet</span></p>
+      <div class="charts"><figure><figcaption>RabbitMQ</figcaption><canvas data-broker="rabbitmq" height="180"></canvas><p class="values" data-broker="rabbitmq"></p></figure><figure><figcaption>Kafka</figcaption><canvas data-broker="kafka" height="180"></canvas><p class="values" data-broker="kafka"></p></figure></div>
+      <p><b>Conclusion.</b> Kafka is the better fit: it keeps handled messages in its log, so the late joiner reads all of them, while RabbitMQ removes a task once it is acknowledged and the late joiner finds nothing.</p>
+      <p><b>Alternative.</b> RabbitMQ needs a stream instead of a queue (different client API and stream protocol setup) or a separate archive that stores every task and a republish job, which means extra storage, code and operations.</p>
+    </details>
+    <details data-use="hotel" data-criterion="consumption" data-unit="ms" data-labels="recoveryMs=Recovery;totalMs=Total duration">
+      <summary>3. Consumption model</summary>
+      <p><b>Criterion.</b> What happens to a message that a consumer was holding when it stopped?</p>
+      <p><b>Test scenario.</b> 30 tasks go to three competing workers. One worker is stopped while it holds a task it has not yet acknowledged. The task must be done by another worker. Both charts show milliseconds: the time until the held task was redone, and the total duration. The checks require that no task is lost and that the held task is handled twice.</p>
+      <p><b>Results.</b> <span class="status">not run yet</span></p>
+      <div class="charts"><figure><figcaption>RabbitMQ</figcaption><canvas data-broker="rabbitmq" height="180"></canvas><p class="values" data-broker="rabbitmq"></p></figure><figure><figcaption>Kafka</figcaption><canvas data-broker="kafka" height="180"></canvas><p class="values" data-broker="kafka"></p></figure></div>
+      <p><b>Conclusion.</b> RabbitMQ is the better fit for competing workers: an unacknowledged task goes back to the queue as soon as its worker stops, while Kafka re-reads it only after the group has noticed the stop and reassigned the partition.</p>
+      <p><b>Alternative.</b> Kafka needs shorter session and heartbeat timeouts, enough partitions to hand over, and handlers that tolerate the repeated record; the cost is more configuration, more rebalances and more tuning.</p>
+    </details>
+    <details data-use="hotel" data-criterion="throughput" data-unit="ms" data-labels="durationMs=Duration;avgLatencyMs=Average latency;p95LatencyMs=p95 latency">
+      <summary>4. Throughput behavior</summary>
+      <p><b>Criterion.</b> How fast and how evenly does a burst of messages get processed?</p>
+      <p><b>Test scenario.</b> A burst of 600 tasks is published at once. Each task needs 10 ms of work and three workers share the load. Kafka uses three partitions with evenly spread keys so no worker is starved. Both charts show milliseconds: total duration, average latency and p95 latency.</p>
+      <p><b>Results.</b> <span class="status">not run yet</span></p>
+      <div class="charts"><figure><figcaption>RabbitMQ</figcaption><canvas data-broker="rabbitmq" height="180"></canvas><p class="values" data-broker="rabbitmq"></p></figure><figure><figcaption>Kafka</figcaption><canvas data-broker="kafka" height="180"></canvas><p class="values" data-broker="kafka"></p></figure></div>
+      <p><b>Conclusion.</b> With three workers and 10 ms of work per task, the work dominates and neither broker is the bottleneck, so both finish in about the same time.</p>
+      <p><b>Alternative.</b> Neither broker needs more than the common settings used here: a prefetch limit on RabbitMQ and enough evenly keyed partitions on Kafka. Uneven keys on Kafka would pile the work onto one worker.</p>
+    </details>
+    <details data-use="hotel" data-criterion="scaling" data-unit="ms" data-labels="oneMs=1 worker;threeMs=3 workers">
+      <summary>5. Scaling</summary>
+      <p><b>Criterion.</b> What does it take to add workers, and does it speed things up?</p>
+      <p><b>Test scenario.</b> The same 600 tasks are processed with one worker and then with three workers. Both charts show the total duration in milliseconds. RabbitMQ adds consumers to the same queue; Kafka uses three partitions and a consumer group.</p>
+      <p><b>Results.</b> <span class="status">not run yet</span></p>
+      <div class="charts"><figure><figcaption>RabbitMQ</figcaption><canvas data-broker="rabbitmq" height="180"></canvas><p class="values" data-broker="rabbitmq"></p></figure><figure><figcaption>Kafka</figcaption><canvas data-broker="kafka" height="180"></canvas><p class="values" data-broker="kafka"></p></figure></div>
+      <p><b>Conclusion.</b> Both brokers get faster with three workers; RabbitMQ is the simpler fit because adding a consumer needs no other change, while Kafka can only use as many workers as it has partitions.</p>
+      <p><b>Alternative.</b> Kafka needs the partition count chosen in advance, at least as many partitions as workers; adding partitions later changes which worker sees which key, so it costs planning and care.</p>
+    </details>
+  </section>
+
+  <section>
+    <h2>Ride Sharing</h2>
+    <p class="intro">Events: three independent services (Ride Matching, Analytics, Monitoring) that each read the event stream.</p>
+    <details data-use="ride" data-criterion="routing" data-unit="messages" data-labels="needed=Needed;received=Received;discarded=Discarded">
+      <summary>1. Routing flexibility</summary>
+      <p><b>Criterion.</b> How precisely can the broker steer each event to only the services that need it?</p>
+      <p><b>Test scenario.</b> 90 events of three types (ride requested, ride started, ride completed) are published once. Ride Matching needs requested events, Analytics needs all three types and Monitoring needs started and completed events. RabbitMQ binds one queue per service with the types it wants; Kafka gives every service its own group on one topic and each service discards the types it does not need. Both charts count messages.</p>
+      <p><b>Results.</b> <span class="status">not run yet</span></p>
+      <div class="charts"><figure><figcaption>RabbitMQ</figcaption><canvas data-broker="rabbitmq" height="180"></canvas><p class="values" data-broker="rabbitmq"></p></figure><figure><figcaption>Kafka</figcaption><canvas data-broker="kafka" height="180"></canvas><p class="values" data-broker="kafka"></p></figure></div>
+      <p><b>Conclusion.</b> RabbitMQ is the better fit: bindings deliver each service only its event types, while Kafka sends every event to every service and the unwanted ones are discarded.</p>
+      <p><b>Alternative.</b> Kafka needs separate topics per event type, which services then subscribe to (more topics to create and monitor, and producers that choose the topic), or consumer-side filtering as tested here, which costs extra network and CPU.</p>
+    </details>
+    <details data-use="ride" data-criterion="retention" data-unit="messages" data-labels="processed=Processed;readableByLateJoiner=Readable by late joiner">
+      <summary>2. Message retention</summary>
+      <p><b>Criterion.</b> Can a service that joins later still read events that were already handled?</p>
+      <p><b>Test scenario.</b> 90 events are handled by the three services. Then a new service joins and tries to read the events. Both charts count messages: how many were processed and how many the late joiner can still read.</p>
+      <p><b>Results.</b> <span class="status">not run yet</span></p>
+      <div class="charts"><figure><figcaption>RabbitMQ</figcaption><canvas data-broker="rabbitmq" height="180"></canvas><p class="values" data-broker="rabbitmq"></p></figure><figure><figcaption>Kafka</figcaption><canvas data-broker="kafka" height="180"></canvas><p class="values" data-broker="kafka"></p></figure></div>
+      <p><b>Conclusion.</b> Kafka is the better fit: it keeps handled events in its log, so a new service reads the whole history, while RabbitMQ has already removed them and the new queue starts empty.</p>
+      <p><b>Alternative.</b> RabbitMQ needs a stream instead of a queue (different client API and stream protocol setup) or a separate archive of every event and a replay job, which means extra storage, code and operations.</p>
+    </details>
+    <details data-use="ride" data-criterion="consumption" data-unit="ms" data-labels="recoveryMs=Recovery;totalMs=Total duration">
+      <summary>3. Consumption model</summary>
+      <p><b>Criterion.</b> How does a service that was offline get back to the present?</p>
+      <p><b>Test scenario.</b> 150 events are published at a steady pace to three services. Analytics is stopped at 30%, the other two carry on, and Analytics is then restarted and catches up. Both charts show milliseconds: the catch-up time and the total duration. The checks require that no event is lost and that nothing is handled twice.</p>
+      <p><b>Results.</b> <span class="status">not run yet</span></p>
+      <div class="charts"><figure><figcaption>RabbitMQ</figcaption><canvas data-broker="rabbitmq" height="180"></canvas><p class="values" data-broker="rabbitmq"></p></figure><figure><figcaption>Kafka</figcaption><canvas data-broker="kafka" height="180"></canvas><p class="values" data-broker="kafka"></p></figure></div>
+      <p><b>Conclusion.</b> Both brokers fit: each service has its own backlog, a queue on RabbitMQ and an offset on Kafka, so Analytics catches up without any other service being affected.</p>
+      <p><b>Alternative.</b> Neither needs extra work here, as long as the RabbitMQ queue was declared before the events were published and Kafka retention outlasts the outage.</p>
+    </details>
+    <details data-use="ride" data-criterion="throughput" data-unit="ms" data-labels="durationMs=Duration;avgLatencyMs=Average latency;p95LatencyMs=p95 latency">
+      <summary>4. Throughput behavior</summary>
+      <p><b>Criterion.</b> How fast and how evenly does a burst of events reach all services?</p>
+      <p><b>Test scenario.</b> A burst of 1000 events is published at once to three services with no simulated work. Both charts show milliseconds: total duration, average latency and p95 latency.</p>
+      <p><b>Results.</b> <span class="status">not run yet</span></p>
+      <div class="charts"><figure><figcaption>RabbitMQ</figcaption><canvas data-broker="rabbitmq" height="180"></canvas><p class="values" data-broker="rabbitmq"></p></figure><figure><figcaption>Kafka</figcaption><canvas data-broker="kafka" height="180"></canvas><p class="values" data-broker="kafka"></p></figure></div>
+      <p><b>Conclusion.</b> Kafka is built for event streams of this kind and handles the burst through its log, while RabbitMQ pushes every event through a queue per service; read the measured durations to see how big the gap is.</p>
+      <p><b>Alternative.</b> RabbitMQ can narrow the gap with publisher batching and higher prefetch; Kafka can improve latency with smaller batch waits. Both cost tuning effort and measurement.</p>
+    </details>
+    <details data-use="ride" data-criterion="scaling" data-unit="ms" data-labels="oneMs=1 instance;threeMs=3 instances">
+      <summary>5. Scaling</summary>
+      <p><b>Criterion.</b> What does it take to run more instances of one service?</p>
+      <p><b>Test scenario.</b> 600 events go to Analytics, which needs 5 ms of work per event. They are processed with one instance and then with three instances. Both charts show the total duration in milliseconds. RabbitMQ adds consumers to the Analytics queue; Kafka uses three partitions and a consumer group.</p>
+      <p><b>Results.</b> <span class="status">not run yet</span></p>
+      <div class="charts"><figure><figcaption>RabbitMQ</figcaption><canvas data-broker="rabbitmq" height="180"></canvas><p class="values" data-broker="rabbitmq"></p></figure><figure><figcaption>Kafka</figcaption><canvas data-broker="kafka" height="180"></canvas><p class="values" data-broker="kafka"></p></figure></div>
+      <p><b>Conclusion.</b> Both brokers get faster with three instances; RabbitMQ is the simpler fit because adding a consumer needs no other change, while Kafka can only use as many instances as it has partitions.</p>
+      <p><b>Alternative.</b> Kafka needs the partition count chosen in advance, at least as many partitions as instances; adding partitions later changes which instance sees which key, so it costs planning and care.</p>
+    </details>
+  </section>
 <script src="/webjars/chart.js/4.5.1/dist/chart.umd.js"></script>
 <script>
-const COLORS = { rabbitmq: '#ff7a1a', kafka: '#38bdf8' };
-const BROKERS = [['rabbitmq', 'RabbitMQ'], ['kafka', 'Kafka']];
-const USE_CASES = [
-  { key: 'hotel', title: 'Hotel booking: tasks',
-    message: 'Each task must be done once by one of several competing workers.',
-    notice: 'Failed attempts are retried and the interrupted worker\'s message comes back. Compare recovery time and duplicates.',
-    recovery: 'Recovery after worker interruption (ms)', depth: 'Queue depth / consumer lag' },
-  { key: 'ride', title: 'Ride sharing: events',
-    message: 'Every service must see every event, independently of the others.',
-    notice: 'Analytics catches up after its pause while the others keep going. Only Kafka can replay history (replayed).',
-    recovery: 'Analytics catch-up time (ms)', depth: 'Queue depth / consumer lag' }
-];
+  const BROKERS = ['rabbitmq', 'kafka'];
+  const NAMES = { rabbitmq: 'RabbitMQ', kafka: 'Kafka' };
+  const charts = new Map();
 
-Chart.defaults.color = '#f8fafc';
-Chart.defaults.font.size = 16;
-Chart.defaults.animation = false;
-Chart.defaults.borderColor = '#475569';
+  function parseLabels(text) {
+    return text.split(';').map(pair => pair.split('=')).map(([key, label]) => ({ key, label }));
+  }
 
-const root = document.getElementById('root');
-const charts = {};
-let lastSignature = null;
+  function niceMax(value) {
+    if (value <= 0) return 1;
+    const step = Math.pow(10, Math.floor(Math.log10(value)));
+    return Math.ceil(value / step) * step;
+  }
 
-function el(tag, className, text) {
-  const e = document.createElement(tag);
-  if (className) e.className = className;
-  if (text !== undefined) e.textContent = text;
-  return e;
-}
+  function statusText(record) {
+    if (!record) return 'not run yet';
+    if (record.status === 'PASSED') return 'passed';
+    const failed = record.checks.filter(c => !c.passed).map(c => c.name);
+    return 'failed: ' + (failed.join(', ') || 'unknown check');
+  }
 
-function build() {
-  USE_CASES.forEach(uc => {
-    const section = el('section');
-    section.appendChild(el('h2', null, uc.title));
-    section.appendChild(el('p', 'key', uc.message));
-    section.appendChild(el('p', 'notice', uc.notice));
-    const cards = el('div', 'cards');
-    BROKERS.forEach(([id]) => { const c = el('div', 'card ' + id); c.id = uc.key + '-' + id; cards.appendChild(c); });
-    section.appendChild(cards);
-    const grid = el('div', 'charts');
-    [['duration', 'Duration and processed (ms)'], ['latency', 'Latency: average, p95, max (ms)'],
-     ['recovery', uc.recovery], ['depth', uc.depth]].forEach(([name, title]) => {
-      const box = el('div', 'chart');
-      box.appendChild(el('h4', null, title));
-      const canvas = document.createElement('canvas');
-      canvas.id = uc.key + '-' + name;
-      box.appendChild(canvas);
-      grid.appendChild(box);
+  function chartFor(canvas, unit) {
+    let chart = charts.get(canvas);
+    if (!chart) {
+      chart = new Chart(canvas, {
+        type: 'bar',
+        data: { labels: [], datasets: [{ data: [], backgroundColor: '#8895a7' }] },
+        options: {
+          animation: false,
+          plugins: { legend: { display: false } },
+          scales: { y: { beginAtZero: true, ticks: { precision: 0 }, title: { display: true, text: unit } } }
+        }
+      });
+      charts.set(canvas, chart);
+    }
+    return chart;
+  }
+
+  function render(latest) {
+    document.querySelectorAll('details[data-criterion]').forEach(section => {
+      const labels = parseLabels(section.dataset.labels);
+      const unit = section.dataset.unit;
+      const records = {};
+      BROKERS.forEach(b => {
+        records[b] = latest.find(r => r.useCase === section.dataset.use
+          && r.scenario === section.dataset.criterion && r.broker === b);
+      });
+      const values = b => labels.map(l => Number((records[b]?.metrics?.measures || {})[l.key] ?? 0));
+      const max = niceMax(Math.max(0, ...BROKERS.flatMap(values)));
+      BROKERS.forEach(b => {
+        const chart = chartFor(section.querySelector('canvas[data-broker="' + b + '"]'), unit);
+        chart.data.labels = labels.map(l => l.label);
+        chart.data.datasets[0].data = values(b);
+        chart.options.scales.y.max = max;
+        chart.update();
+        section.querySelector('.values[data-broker="' + b + '"]').textContent = records[b]
+          ? labels.map((l, i) => l.label + ' ' + values(b)[i]).join(' · ') : '';
+      });
+      section.querySelector('.status').textContent =
+        BROKERS.map(b => NAMES[b] + ': ' + statusText(records[b])).join(' · ');
     });
-    section.appendChild(grid);
-    root.appendChild(section);
-    makeCharts(uc);
-  });
-}
-
-function makeCharts(uc) {
-  const k = uc.key;
-  const bar = (name, datasets, labels) => charts[k + '-' + name] = new Chart(document.getElementById(k + '-' + name), {
-    type: 'bar', data: { labels, datasets }, options: { scales: { y: { beginAtZero: true } } } });
-  bar('duration', [{ label: 'duration ms', data: [0, 0], backgroundColor: [COLORS.rabbitmq, COLORS.kafka] }], ['RabbitMQ', 'Kafka']);
-  bar('latency', [
-    { label: 'RabbitMQ', data: [0, 0, 0], backgroundColor: COLORS.rabbitmq },
-    { label: 'Kafka', data: [0, 0, 0], backgroundColor: COLORS.kafka }], ['average', 'p95', 'max']);
-  bar('recovery', [{ label: 'ms', data: [0, 0], backgroundColor: [COLORS.rabbitmq, COLORS.kafka] }], ['RabbitMQ', 'Kafka']);
-  charts[k + '-depth'] = new Chart(document.getElementById(k + '-depth'), {
-    type: 'line', data: { datasets: [] },
-    options: { parsing: false, scales: { x: { type: 'linear', title: { display: true, text: 'ms' } }, y: { beginAtZero: true } },
-               elements: { point: { radius: 0 } } } });
-}
-
-function fmt(v) { return v === undefined || v === null ? '-' : (Math.round(v * 10) / 10).toLocaleString(); }
-
-function render(record, ucKey, brokerId, label) {
-  const card = document.getElementById(ucKey + '-' + brokerId);
-  card.replaceChildren();
-  const h = el('h3', null, label);
-  if (!record) {
-    h.appendChild(el('span', 'badge', 'not run yet'));
-    card.appendChild(h);
-    card.appendChild(el('div', 'empty', 'No run recorded for this broker.'));
-    return;
   }
-  h.appendChild(el('span', 'badge ' + record.status, record.status));
-  card.appendChild(h);
-  const m = record.metrics;
-  const values = el('div', 'values');
-  [['published', m.published], ['processed', m.processed], ['failed attempts', m.failed], ['duplicates', m.duplicates],
-   ['replayed', m.replayed], ['duration ms', m.durationMs], ['avg latency ms', m.avgLatencyMs], ['p95 latency ms', m.p95LatencyMs],
-   ['max latency ms', m.maxLatencyMs], ['recovery ms', m.recoveryMs], ['max depth', m.maxDepth]].forEach(([name, value]) => {
-    const row = el('div'); row.appendChild(el('span', null, name)); row.appendChild(el('span', null, fmt(value))); values.appendChild(row);
-  });
-  card.appendChild(values);
-  record.checks.filter(c => !c.passed).forEach(c => card.appendChild(el('div', 'empty', 'failed: ' + c.name + ' (' + c.detail + ')')));
-}
 
-function update(data) {
-  const latest = {};
-  data.latest.forEach(r => latest[r.useCase + '|' + r.broker] = r);
-  const signature = data.latest.map(r => r.runId).sort().join(',');
-  if (signature === lastSignature) return;
-  lastSignature = signature;
-  USE_CASES.forEach(uc => {
-    const runs = BROKERS.map(([id]) => latest[uc.key + '|' + id]);
-    BROKERS.forEach(([id, label], i) => render(runs[i], uc.key, id, label));
-    const c = name => charts[uc.key + '-' + name];
-    const metric = (r, key) => r ? r.metrics[key] : 0;
-    c('duration').data.datasets[0].data = runs.map(r => metric(r, 'durationMs'));
-    c('duration').data.labels = runs.map((r, i) => BROKERS[i][1] + (r ? ' (' + r.metrics.processed + ' processed)' : ''));
-    runs.forEach((r, i) => c('latency').data.datasets[i].data = [metric(r, 'avgLatencyMs'), metric(r, 'p95LatencyMs'), metric(r, 'maxLatencyMs')]);
-    c('recovery').data.datasets[0].data = runs.map(r => metric(r, 'recoveryMs'));
-    c('depth').data.datasets = runs.map((r, i) => ({ label: BROKERS[i][1], borderColor: COLORS[BROKERS[i][0]],
-      data: r ? r.timeline.map(p => ({ x: p.t, y: p.depth })) : [] }));
-    ['duration', 'latency', 'recovery', 'depth'].forEach(n => c(n).update());
-  });
-}
-
-async function poll() {
-  try {
-    const response = await fetch('/api/results');
-    update(await response.json());
-    document.getElementById('updated').textContent = 'updated ' + new Date().toLocaleTimeString();
-  } catch (e) {
-    document.getElementById('updated').textContent = 'no connection';
+  async function poll() {
+    try {
+      const response = await fetch('/api/results');
+      render((await response.json()).latest);
+      document.getElementById('updated').textContent = 'updated ' + new Date().toLocaleTimeString();
+    } catch (e) {
+      document.getElementById('updated').textContent = 'no connection';
+    }
   }
-}
 
-build();
-USE_CASES.forEach(uc => BROKERS.forEach(([id, label]) => render(null, uc.key, id, label)));
-poll();
-setInterval(poll, 2000);
+  poll();
+  setInterval(poll, 3000);
 </script>
 </body>
 </html>
