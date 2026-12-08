@@ -9,7 +9,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** Serves the stored runs to the dashboard: the latest run per broker and use case, plus the full history. */
+/** Serves the stored runs to the dashboard: the latest run per use case, criterion and broker, plus the full history. */
 @RestController
 public class DashboardController {
 
@@ -24,7 +24,7 @@ public class DashboardController {
         List<ResultRecord> history = store.readAll();
         Map<String, ResultRecord> latest = new LinkedHashMap<>();
         for (ResultRecord record : history) {
-            latest.put(record.useCase() + "|" + record.broker(), record);
+            latest.put(record.useCase() + "|" + record.scenario() + "|" + record.broker(), record);
         }
         return Map.of("latest", List.copyOf(latest.values()), "history", history);
     }

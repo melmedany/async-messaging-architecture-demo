@@ -1,7 +1,6 @@
 package io.jvm.chapter.async.common;
 
 import io.jvm.chapter.async.common.metrics.RunCollector;
-import io.jvm.chapter.async.common.metrics.TimelinePoint;
 import io.jvm.chapter.async.common.model.Check;
 import io.jvm.chapter.async.common.reporting.ResultRecord;
 import io.jvm.chapter.async.common.reporting.ResultStore;
@@ -22,11 +21,15 @@ public class ResultStoreTest {
     Path dir;
 
     public static ResultRecord record(String useCase, String broker, String runId) {
+        return record(useCase, "routing", broker, runId);
+    }
+
+    public static ResultRecord record(String useCase, String criterion, String broker, String runId) {
         RunCollector collector = new RunCollector();
         collector.published();
-        return new ResultRecord(runId, "2026-01-01T00:00:00Z", broker, useCase, "A", ResultRecord.PASSED,
-                List.of(Check.of("c", true, "d")), Map.of("messages", 90), collector.snapshot(),
-                List.of(new TimelinePoint(0, 90), new TimelinePoint(500, 10)));
+        collector.measure("needed", 90);
+        return new ResultRecord(runId, "2026-01-01T00:00:00Z", broker, useCase, criterion, ResultRecord.PASSED,
+                List.of(Check.of("c", true, "d")), Map.of("messages", 90), collector.snapshot());
     }
 
     @Test
@@ -45,7 +48,8 @@ public class ResultStoreTest {
         assertThat(back.broker()).isEqualTo("rabbitmq");
         assertThat(back.useCase()).isEqualTo("hotel");
         assertThat(back.checks()).containsExactly(Check.of("c", true, "d"));
-        assertThat(back.timeline()).containsExactlyElementsOf(r.timeline());
+        assertThat(back.scenario()).isEqualTo("routing");
+        assertThat(back.metrics().get("measures")).isEqualTo(Map.of("needed", 90.0));
         assertThat(back.metrics().keySet()).isEqualTo(r.metrics().keySet());
     }
 
@@ -58,7 +62,7 @@ public class ResultStoreTest {
         String first = Files.readAllLines(file).get(0);
         assertThat(first).startsWith("{\"runId\"").contains("\"broker\":\"kafka\"", "\"useCase\":\"hotel\"",
                 "\"status\":\"PASSED\"", "\"checks\":[", "\"config\":{", "\"metrics\":{",
-                "\"timeline\":[{\"t\":0,\"depth\":90}");
+                "\"measures\":{\"needed\":90.0}");
         assertThat(file).content().hasLineCount(2);
     }
 

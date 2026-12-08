@@ -3,6 +3,7 @@ package io.jvm.chapter.async.runner;
 import io.jvm.chapter.async.common.metrics.RunCollector;
 import io.jvm.chapter.async.common.model.Broker;
 import io.jvm.chapter.async.common.model.Check;
+import io.jvm.chapter.async.common.model.Criteria;
 import io.jvm.chapter.async.common.model.RunContext;
 import io.jvm.chapter.async.common.model.Scenario;
 import io.jvm.chapter.async.common.narration.Narrator;
@@ -17,6 +18,7 @@ import org.springframework.stereotype.Component;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
@@ -28,8 +30,9 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
 /**
- * Runs the scenarios selected with {@code --scenario=hotel|ride|all}, {@code --broker=rabbitmq|kafka|both} and
- * {@code --messages=N}, one after another, each with a hard timeout. Every run is appended to the results file.
+ * Runs the scenarios selected with {@code --scenario=hotel|ride|all}, {@code --broker=rabbitmq|kafka|both},
+ * {@code --criterion=routing|retention|consumption|throughput|scaling|all} and {@code --messages=N}, one after another,
+ * each with a hard timeout. Every run is appended to the results file.
  * The web server keeps running afterwards so the dashboard stays available.
  */
 @Component
@@ -53,13 +56,15 @@ public class ScenarioRunner implements ApplicationRunner {
             return;
         }
         if (!args.containsOption("scenario")) {
-            System.out.println("Nothing to run. Use --scenario=hotel|ride|all and optionally --broker=rabbitmq|kafka|both.");
+            System.out.println("Nothing to run. Use --scenario=hotel|ride|all and optionally --broker=rabbitmq|kafka|both "
+                    + "and --criterion=" + String.join("|", Criteria.ids()) + "|all.");
             return;
         }
         try {
             Integer messages = args.containsOption("messages")
                     ? Integer.valueOf(args.getOptionValues("messages").get(0)) : null;
-            List<ResultRecord> records = run(first(args, "scenario", "all"), first(args, "broker", Broker.BOTH), messages);
+            List<ResultRecord> records = run(first(args, "scenario", "all"), first(args, "broker", Broker.BOTH),
+                    first(args, "criterion", "all"), messages);
             records.forEach(r -> System.out.println(r.status() + "  " + r.useCase() + " on " + r.broker()));
         } catch (NumberFormatException e) {
             System.out.println("Error: --messages must be a number");
@@ -74,28 +79,39 @@ public class ScenarioRunner implements ApplicationRunner {
     }
 
     /** Runs the matching scenarios and returns their stored results. */
-    public List<ResultRecord> run(String useCase, String broker, Integer messages) {
+    public List<ResultRecord> run(String useCase, String broker, String criterion, Integer messages) {
         if (!List.of("hotel", "ride", "all").contains(useCase)) {
             throw new RunnerException("unknown scenario '" + useCase + "', use hotel, ride or all");
         }
         if (!List.of(Broker.RABBITMQ, Broker.KAFKA, Broker.BOTH).contains(broker)) {
             throw new RunnerException("unknown broker '" + broker + "', use rabbitmq, kafka or both");
         }
+        if (!criterion.equals("all") && Criteria.find(criterion).isEmpty()) {
+            throw new RunnerException("unknown criterion '" + criterion + "', use "
+                    + String.join(", ", Criteria.ids()) + " or all");
+        }
         List<Scenario> selected = scenarios.stream()
                 .filter(s -> useCase.equals("all") || s.useCase().equals(useCase))
                 .filter(s -> broker.equals(Broker.BOTH) || s.broker().equals(broker))
-                .sorted((a, b) -> a.useCase().equals(b.useCase()) ? brokerOrder(a) - brokerOrder(b)
-                        : a.useCase().compareTo(b.useCase()))
+                .filter(s -> criterion.equals("all") || s.id().equals(criterion))
+                .sorted(Comparator.comparing(Scenario::useCase)
+                        .thenComparingInt(ScenarioRunner::criterionOrder)
+                        .thenComparingInt(ScenarioRunner::brokerOrder))
                 .toList();
         if (selected.isEmpty()) {
-            throw new RunnerException(useCase + " on " + broker + " is not present on this branch (available: "
-                    + scenarios.stream().map(s -> s.useCase() + "/" + s.broker()).sorted().toList() + ")");
+            throw new RunnerException(useCase + "/" + criterion + " on " + broker
+                    + " is not present on this branch (available: "
+                    + scenarios.stream().map(s -> s.useCase() + "/" + s.id() + "/" + s.broker()).sorted().toList() + ")");
         }
         List<ResultRecord> records = new ArrayList<>();
         for (Scenario scenario : selected) {
             records.add(execute(scenario, messages));
         }
         return records;
+    }
+
+    private static int criterionOrder(Scenario s) {
+        return Criteria.ids().indexOf(s.id());
     }
 
     private static int brokerOrder(Scenario s) {
@@ -106,12 +122,13 @@ public class ScenarioRunner implements ApplicationRunner {
         RunCollector collector = new RunCollector();
         Narrator narrator = new Narrator();
         RunContext ctx = new RunContext(messages, collector, narrator);
-        narrator.say("=== " + scenario.useCase() + " on " + scenario.broker() + " ===");
+        narrator.say("=== " + scenario.useCase() + " / " + scenario.id() + " on " + scenario.broker() + " ===");
         List<Check> checks = new ArrayList<>();
         ExecutorService executor = Executors.newSingleThreadExecutor(r -> new Thread(r, "scenario"));
         Future<List<Check>> future = executor.submit(() -> scenario.run(ctx));
         try {
             checks.addAll(future.get(timeout.toMillis(), TimeUnit.MILLISECONDS));
+            checks.add(measuresCheck(scenario, collector));
         } catch (TimeoutException e) {
             future.cancel(true);
             checks.add(Check.of("finished in time", false, "no result after " + timeout.toSeconds() + " s"));
@@ -128,10 +145,21 @@ public class ScenarioRunner implements ApplicationRunner {
         checks.stream().filter(c -> !c.passed()).forEach(c -> narrator.say("FAILED check: " + c.name() + " (" + c.detail() + ")"));
         ResultRecord record = new ResultRecord(UUID.randomUUID().toString(), Instant.now().toString(),
                 scenario.broker(), scenario.useCase(), scenario.id(), passed ? ResultRecord.PASSED : ResultRecord.FAILED,
-                checks, ctx.config(), collector.snapshot(), collector.timeline());
+                checks, ctx.config(), collector.snapshot());
         store.append(record);
         narrator.say(record.status());
         return record;
+    }
+
+    /** Both brokers must report exactly the measures of the criterion, so the dashboard can compare them. */
+    private static Check measuresCheck(Scenario scenario, RunCollector collector) {
+        List<String> expected = Criteria.find(scenario.id()).map(Criteria.Criterion::measures).orElse(null);
+        if (expected == null) {
+            return Check.of("known criterion", false, "'" + scenario.id() + "' is not one of " + Criteria.ids());
+        }
+        List<String> actual = new ArrayList<>(collector.measures().keySet());
+        boolean same = actual.size() == expected.size() && actual.containsAll(expected);
+        return Check.of("reports the criterion measures", same, "expected " + expected + ", actual " + actual);
     }
 
     private static String rootMessage(Throwable t) {

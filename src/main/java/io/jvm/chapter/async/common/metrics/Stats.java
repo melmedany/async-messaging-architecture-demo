@@ -22,10 +22,6 @@ public final class Stats {
         return values.stream().mapToDouble(Double::doubleValue).average().orElse(0);
     }
 
-    public static double max(Collection<Double> values) {
-        return values.stream().mapToDouble(Double::doubleValue).max().orElse(0);
-    }
-
     public static double round(double value) {
         return Math.round(value * 1000.0) / 1000.0;
     }

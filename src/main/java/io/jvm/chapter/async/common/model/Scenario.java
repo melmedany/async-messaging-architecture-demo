@@ -8,7 +8,7 @@ import java.util.List;
  */
 public interface Scenario {
 
-    /** Scenario id such as A (hotel booking) or B (ride sharing). */
+    /** The criterion id this scenario measures, one of {@link Criteria#ids()}. */
     String id();
 
     /** Use case key: {@code hotel} or {@code ride}. */
@@ -17,6 +17,9 @@ public interface Scenario {
     /** {@link Broker#RABBITMQ} or {@link Broker#KAFKA}. */
     String broker();
 
-    /** Runs the workload on this scenario's own broker and returns its checks. Must honour thread interruption. */
+    /**
+     * Runs the criterion on this scenario's own broker, stores its measures with {@code collector.measure(...)} and
+     * returns its checks. Must honour thread interruption.
+     */
     List<Check> run(RunContext ctx) throws Exception;
 }

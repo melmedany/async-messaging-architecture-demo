@@ -1,12 +1,14 @@
 package io.jvm.chapter.async.common.reporting;
 
-import io.jvm.chapter.async.common.metrics.TimelinePoint;
 import io.jvm.chapter.async.common.model.Check;
 
 import java.util.List;
 import java.util.Map;
 
-/** One line of {@code results.jsonl}: the outcome of one scenario run on one broker. */
+/**
+ * One line of {@code results.jsonl}: the outcome of one criterion scenario on one broker.
+ * {@code scenario} holds the criterion id (see {@code Criteria}); {@code metrics.measures} holds its measures.
+ */
 public record ResultRecord(
         String runId,
         String timestamp,
@@ -16,8 +18,7 @@ public record ResultRecord(
         String status,
         List<Check> checks,
         Map<String, Object> config,
-        Map<String, Object> metrics,
-        List<TimelinePoint> timeline) {
+        Map<String, Object> metrics) {
 
     public static final String PASSED = "PASSED";
     public static final String FAILED = "FAILED";

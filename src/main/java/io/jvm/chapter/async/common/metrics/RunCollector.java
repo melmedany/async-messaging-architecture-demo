@@ -13,83 +13,47 @@ import java.util.concurrent.atomic.AtomicLong;
 /**
  * The one metrics collector shared by all scenarios and both brokers.
  * Business outcomes are keyed by event id per service, so duplicates (repeated business processing) are detected
- * with an id set, while deliberate replays are counted separately.
+ * with an id set. Criterion results are stored with {@link #measure(String, double)}.
  */
 public final class RunCollector {
 
-    public enum Outcome { UNIQUE, DUPLICATE, REPLAY }
+    public enum Outcome { UNIQUE, DUPLICATE }
 
     private volatile long startNanos = System.nanoTime();
     private final AtomicLong published = new AtomicLong();
-    private final AtomicLong failedAttempts = new AtomicLong();
     private final ConcurrentMap<String, ServiceStats> services = new ConcurrentSkipListMap<>();
-    private final List<TimelinePoint> timeline = new ArrayList<>();
-    private volatile long interruptedNanos = -1;
-    private volatile double recoveryMs = Double.NaN;
-    private volatile long maxDepth;
+    private final Map<String, Double> measures = new LinkedHashMap<>();
 
     /** Starts the processing window (call right before publishing). */
     public void start() {
         startNanos = System.nanoTime();
-        synchronized (timeline) {
-            timeline.clear();
-        }
     }
 
     public void published() {
         published.incrementAndGet();
     }
 
-    public void failedAttempt() {
-        failedAttempts.incrementAndGet();
-    }
-
     public Outcome processed(String service, String eventId, long createdNanos) {
-        return processed(service, eventId, createdNanos, false);
-    }
-
-    public Outcome processed(String service, String eventId, long createdNanos, boolean replay) {
         long now = System.nanoTime();
         return services.computeIfAbsent(service, s -> new ServiceStats())
-                .record(eventId, (now - createdNanos) / 1_000_000.0, replay, now);
+                .record(eventId, (now - createdNanos) / 1_000_000.0, now);
     }
 
-    /** Opens the recovery window, for example when a worker is stopped or Analytics goes down. */
-    public void markInterruption() {
-        interruptedNanos = System.nanoTime();
-    }
-
-    /** Ends the recovery window opened by {@link #markInterruption()}; only the first call counts. */
-    public void markRecovered() {
-        long begin = interruptedNanos;
-        if (begin >= 0 && Double.isNaN(recoveryMs)) {
-            recoveryMs = (System.nanoTime() - begin) / 1_000_000.0;
+    /** Stores one named criterion measure (see {@code Criteria}); a later value for the same name replaces it. */
+    public void measure(String name, double value) {
+        synchronized (measures) {
+            measures.put(name, Stats.round(value));
         }
     }
 
-    /** Sets the recovery time directly, for example the catch-up time measured by the scenario. */
-    public void recordRecoveryMs(double millis) {
-        recoveryMs = millis;
-    }
-
-    public boolean recovered() {
-        return !Double.isNaN(recoveryMs);
-    }
-
-    public void sampleDepth(long depth) {
-        maxDepth = Math.max(maxDepth, depth);
-        long t = (System.nanoTime() - startNanos) / 1_000_000;
-        synchronized (timeline) {
-            timeline.add(new TimelinePoint(t, depth));
+    public Map<String, Double> measures() {
+        synchronized (measures) {
+            return new LinkedHashMap<>(measures);
         }
     }
 
     public long publishedCount() {
         return published.get();
-    }
-
-    public long failedCount() {
-        return failedAttempts.get();
     }
 
     public long uniqueCount(String service) {
@@ -102,11 +66,6 @@ public final class RunCollector {
         return s == null ? 0 : s.duplicates();
     }
 
-    public long replayCount(String service) {
-        ServiceStats s = services.get(service);
-        return s == null ? 0 : s.replays();
-    }
-
     public long totalUnique() {
         return services.values().stream().mapToLong(ServiceStats::unique).sum();
     }
@@ -115,46 +74,43 @@ public final class RunCollector {
         return services.values().stream().mapToLong(ServiceStats::duplicates).sum();
     }
 
-    public long totalReplays() {
-        return services.values().stream().mapToLong(ServiceStats::replays).sum();
-    }
-
     public Set<String> uniqueIds(String service) {
         ServiceStats s = services.get(service);
         return s == null ? Set.of() : s.ids();
     }
 
-    public double recoveryMs() {
-        return recoveryMs;
-    }
-
-    public List<TimelinePoint> timeline() {
-        synchronized (timeline) {
-            return List.copyOf(timeline);
-        }
-    }
-
-    /** Result-record metrics. All keys are always present, so every scenario has the same JSON shape. */
-    public Map<String, Object> snapshot() {
-        List<Double> latencies = new ArrayList<>();
-        long lastNanos = startNanos;
+    /** Milliseconds from {@link #start()} to the last processed message. */
+    public double durationMs() {
+        long last = startNanos;
         for (ServiceStats s : services.values()) {
-            latencies.addAll(s.latencies());
-            lastNanos = Math.max(lastNanos, s.lastNanos());
+            last = Math.max(last, s.lastNanos());
         }
-        double durationMs = Math.max(0, (lastNanos - startNanos) / 1_000_000.0);
+        return Math.max(0, (last - startNanos) / 1_000_000.0);
+    }
+
+    public double avgLatencyMs() {
+        return Stats.average(latencies());
+    }
+
+    public double p95LatencyMs() {
+        return Stats.percentile(latencies(), 95);
+    }
+
+    private List<Double> latencies() {
+        List<Double> all = new ArrayList<>();
+        for (ServiceStats s : services.values()) {
+            all.addAll(s.latencies());
+        }
+        return all;
+    }
+
+    /** Result-record metrics: the shared counters plus the criterion {@code measures}. */
+    public Map<String, Object> snapshot() {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("published", published.get());
         m.put("processed", totalUnique());
-        m.put("failed", failedAttempts.get());
         m.put("duplicates", totalDuplicates());
-        m.put("replayed", totalReplays());
-        m.put("durationMs", Stats.round(durationMs));
-        m.put("avgLatencyMs", Stats.round(Stats.average(latencies)));
-        m.put("p95LatencyMs", Stats.round(Stats.percentile(latencies, 95)));
-        m.put("maxLatencyMs", Stats.round(Stats.max(latencies)));
-        m.put("recoveryMs", Stats.round(Double.isNaN(recoveryMs) ? 0 : recoveryMs));
-        m.put("maxDepth", maxDepth);
+        m.put("measures", measures());
         return m;
     }
 
@@ -162,15 +118,10 @@ public final class RunCollector {
         private final Set<String> ids = new HashSet<>();
         private final List<Double> latencies = new ArrayList<>();
         private long duplicates;
-        private long replays;
         private long lastNanos;
 
-        synchronized Outcome record(String eventId, double latencyMs, boolean replay, long nowNanos) {
+        synchronized Outcome record(String eventId, double latencyMs, long nowNanos) {
             lastNanos = Math.max(lastNanos, nowNanos);
-            if (replay) {
-                replays++;
-                return Outcome.REPLAY;
-            }
             if (!ids.add(eventId)) {
                 duplicates++;
                 return Outcome.DUPLICATE;
@@ -185,10 +136,6 @@ public final class RunCollector {
 
         synchronized long duplicates() {
             return duplicates;
-        }
-
-        synchronized long replays() {
-            return replays;
         }
 
         synchronized long lastNanos() {
