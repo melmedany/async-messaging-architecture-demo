@@ -6,8 +6,8 @@ spring:
   rabbitmq:
     host: localhost
     port: 5672
-    username: guest
-    password: guest
+    username: demo
+    password: demo
   kafka:
     bootstrap-servers: localhost:9092
 
